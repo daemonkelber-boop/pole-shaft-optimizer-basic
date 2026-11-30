@@ -146,18 +146,18 @@ version and kept only if it helps a new user.
 11-23 — so it is no longer a phase-2 item.)
 
 **Phase 3 — stop needing an XML at all (forward design):**
-7. A shaft builder: enter height, tip/base diameter, taper, tube lengths
+6. A shaft builder: enter height, tip/base diameter, taper, tube lengths
    and thicknesses directly, with no PLS-POLE file.
-8. A conductor/arm load builder: spans, conductors and arms in, NESC /
+7. A conductor/arm load builder: spans, conductors and arms in, NESC /
    ASCE 74 load cases out — the piece that turns this from a
    re-checking tool into a design tool.
-9. Report export: PDF and JSON of the design, inputs and checks, in the
+8. Report export: PDF and JSON of the design, inputs and checks, in the
    style of SutranetPole's report tabs.
 
 **Phase 4 — if it becomes a product:**
-10. Sign-in, saved runs and usage quotas (the SutranetPole pattern:
+9. Sign-in, saved runs and usage quotas (the SutranetPole pattern:
     Firebase Auth + Firestore on Google Cloud, or equivalent).
-11. A public front end (Vercel for the web UI, with the Python engine as
+10. A public front end (Vercel for the web UI, with the Python engine as
     a separate API on Cloud Run / Render / Railway — Streamlit itself
     cannot run on Vercel, and the optimizer's 15-minute runs do not fit
     serverless time limits).
