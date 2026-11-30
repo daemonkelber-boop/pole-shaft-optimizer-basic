@@ -409,6 +409,7 @@ class Optimizer:
         self.history: List[Tuple[int, float, float]] = []   # (evals, seconds, best screened lb)
         self.best_weight = float('inf')
         self.phase = 'Baseline analysis'
+        self._combos_progress = None   # (f0, f1, label) set by run() for the coarse list
 
         # baseline run: screening cases + moment envelope for the bound
         self.progress(0.0, "Analysing baseline design (all load cases)")
@@ -1032,8 +1033,21 @@ class Optimizer:
     def _combos(self, tips, bases, layouts) -> List[Tuple[float, Design]]:
         C, H = self.C, self.H
         out = []
+        # Building this list is the slow part of a wide search (on the user's
+        # 001_TAN XML: ~250 s for 3,393 combos, mostly the splice-layout DP
+        # per tip/base pair and the lower bound per combo) and it used to
+        # report no progress at all — the bar sat at 2% for minutes. Report
+        # it when run() has set the progress band; refine rounds leave it
+        # unset and stay silent.
+        total_pairs = len(tips) * len(bases)
+        pair_i = 0
         for tip in tips:
             for base in bases:
+                pair_i += 1
+                if self._combos_progress is not None and (pair_i == 1 or pair_i % 20 == 0):
+                    f0, f1, label = self._combos_progress
+                    self.progress(f0 + (f1 - f0) * pair_i / max(total_pairs, 1),
+                                  f"{label}: {pair_i}/{total_pairs} tip/base pairs")
                 lays = list(layouts)
                 # splice-height layouts and the seed's own tube lengths are
                 # tried for every pair, alongside the standard grid
@@ -1112,7 +1126,9 @@ class Optimizer:
                 f"{L:g}" for L in C.custom_uppers) + " ft (+ bottom) is searched; baseline not seeded")
 
         self.progress(0.02, "Building coarse candidate list")
+        self._combos_progress = (0.02, 0.05, "Building coarse candidate list")
         combos = self._combos(tips, bases, lay_c)
+        self._combos_progress = None
         self._search(combos, "Coarse search", 0.05, 0.55)
 
         # refine around the best designs on the fine grid; repeat (up to
@@ -1446,8 +1462,11 @@ class Optimizer:
             r.append(f"heavier by {dw:,.0f} lb (+{pct:.1f}%)")
             if a.design.n != w.design.n:
                 r.append(f"{a.design.n} segments vs {w.design.n}")
-            if ca['cls'] != 'standard':
-                r.append(ca['label'])
+            # Only cite the length class when it actually differs from the
+            # winner's — a "short tube" note on an alternate is misleading
+            # when the recommended design is a short-tube design too.
+            if ca['cls'] != cw_['cls']:
+                r.append(f"{ca['label']} layout (winner: {cw_['label']})")
         r.append(f"governed by {a.gov_check} ({a.gov_case[:30]})")
         return "; ".join(r)
 

@@ -170,14 +170,40 @@ with tab1:
         pls_wt = gf(summ, 'weight')
         w = pole_weight(spec)['total_weight']
         gov = summ.get('load_case')
+        # PLS-POLE's total weight includes the base plate; the engine's
+        # shaft weight does not. Compare shaft to shaft.
+        plate_wt = None
+        try:
+            bp_rows = gst(p, 'base_plate_properties')
+            if bp_rows:
+                plate_wt = gf(bp_rows[0], 'plate_weight')
+        except Exception:
+            plate_wt = None
+        pls_shaft_wt = (pls_wt - plate_wt) if (pls_wt and plate_wt) else pls_wt
+        # The governing case is whichever usage is higher overall — deflection
+        # can govern even when strength looks comfortable (here: 99.4%
+        # deflection on Stringing vs 78% strength).
+        if cand.max_defl_usage is not None and cand.max_defl_usage >= cand.max_strength:
+            gov_case, gov_what, gov_pct = cand.gov_defl_case, "deflection", cand.max_defl_usage
+        else:
+            gov_case, gov_what, gov_pct = cand.gov_strength_case, "strength", cand.max_strength
 
         c = st.columns(4)
         c[0].metric("Shaft weight (engine)", f"{w:,.0f} lb",
-                    f"PLS-POLE {pls_wt:,.0f} lb" if pls_wt else None)
+                    f"PLS-POLE shaft {pls_shaft_wt:,.0f} lb" if pls_shaft_wt else None)
         c[1].metric("Max strength usage (engine)", f"{cand.max_strength:.2f}%",
                     f"PLS-POLE {pls_max:.2f}%" if pls_max is not None else None)
         c[2].metric("Max deflection usage", f"{cand.max_defl_usage:.2f}%" if cand.max_defl_usage is not None else "—")
-        c[3].metric("Governing case (PLS-POLE)", gov or "—")
+        c[3].metric("Governing case (engine)", gov_case or "—",
+                    f"{gov_what} {gov_pct:.2f}%" if gov_case else None)
+        if pls_wt and plate_wt:
+            st.caption(f"PLS-POLE's {pls_wt:,.0f} lb total includes the {plate_wt:,.0f} lb "
+                       f"base plate — the shaft-only figure ({pls_shaft_wt:,.0f} lb) is used "
+                       "for the comparison above.")
+        if gov:
+            st.caption(f"PLS-POLE's governing strength case is {gov} "
+                       f"({pls_max:.2f}%) — but the pole is governed by {gov_what} "
+                       f"({gov_case}, {gov_pct:.2f}%).")
         st.caption(f"{spec.total_length:.2f} ft total · {spec.agl_height:.2f} ft above ground · "
                    f"tip {spec.tip_diameter:.2f} in → base {spec.base_diameter:.2f} in · "
                    f"taper {spec.taper:.5f} in/ft · {len(spec.segments)} tubes · "
@@ -276,7 +302,11 @@ with tab3:
         spec = build_spec(p)
         cand = run_candidate(tmp_path)
         cases = list(cand.cases.keys())
-        gov_case = cand.gov_strength_case
+        # Open on whichever case governs overall — deflection can govern even
+        # when strength looks comfortable (here: 99.4% Stringing vs 78%).
+        gov_case = (cand.gov_defl_case if cand.max_defl_usage is not None
+                    and cand.max_defl_usage >= cand.max_strength
+                    else cand.gov_strength_case)
         sel = st.selectbox("Load case (detail)", cases,
                            index=cases.index(gov_case) if gov_case in cases else 0)
         cr = cand.cases[sel]
@@ -350,7 +380,7 @@ with tab4:
                    base_max=half(spec.base_diameter + 10),
                    t_min=0.1875, t_max=1.0, taper_min=0.15, taper_max=0.50,
                    max_wt=38.0, max_segments=6, len_preferred=53.0,
-                   len_normal_max=57.0, strength_target=100.0, time_limit_min=15.0)
+                   len_normal_max=57.0, strength_target=100.0, time_limit_min=5.0)
         for k, v in DEF.items():
             st.session_state.setdefault(f"b_{k}", v)
         if st.button("Reset controls to defaults"):
@@ -387,8 +417,12 @@ with tab4:
                            key="b_strength_target")
             r[1].number_input("Search time limit (min)", key="b_time_limit_min",
                               min_value=1.0, step=1.0,
-                              help="The search stops here and the result is flagged. "
-                                   "Final verification on all load cases is never cut short.")
+                              help="Default is a 5-minute quick run — about 5–6 minutes wall "
+                                   "time including the final verification, and the result is "
+                                   "the best fully-verified design found so far. Raise it for "
+                                   "a fuller search. Final verification on all load cases is "
+                                   "never cut short, so the total run can be a few minutes "
+                                   "longer than this limit.")
             st.caption("Fixed for this version: deflection target 100% of the XML limit, "
                        "Fy 65 ksi, slip joints, lap 1.65× female ID, extra segment or a "
                        "57–60 ft tube only if it saves ≥ 2%.")
@@ -422,6 +456,14 @@ with tab4:
                 fab_penalty_pct=2.0, n_alternates=5,
                 shear_mode=SHEAR, lap_stiffness=LAP,
                 time_limit_s=float(S.b_time_limit_min) * 60.0,
+                # Coarse grid 2.0 in (4 x 0.5 in) instead of the full app's
+                # 1.0 in: building the candidate list is the slow part
+                # (~250 s on a 160 ft pole at 1.0 in, and it is not cut short
+                # by the time limit), so at 1.0 in a 5-minute run spends its
+                # whole budget before searching a single new design. The
+                # refine stage still walks +/-0.5 in around the best coarse
+                # designs, so the finer grid is recovered where it matters.
+                coarse_diam_factor=4,
                 coarse_len_values=coarse, bp_rules=None)
             bar = st.progress(0.0, text="Starting")
             opt = Optimizer(base, spec, C, lambda f, m: bar.progress(min(max(f, 0.0), 1.0), text=m))
@@ -434,10 +476,14 @@ with tab4:
             res, C = R["res"], R["C"]
             B = res["baseline"]
             if res.get("truncated"):
-                st.warning(f"Search stopped early — {res.get('trunc_reason') or 'limit reached'}. "
-                           "The designs below passed full verification, but a lighter design may exist.")
+                st.warning(f"Run finished in {res['elapsed']:.0f} s — the search stopped at "
+                           f"{res.get('trunc_reason') or 'its limit'} and did not run to "
+                           "completion. This was a quick preliminary run: the designs below "
+                           f"passed full verification ({res['n_evals']:,} screening "
+                           "evaluations), but a lighter design may exist — raise the time "
+                           "limit and re-run for a fuller search.")
             else:
-                st.success(f"Search completed in {res['elapsed']:.0f} s "
+                st.success(f"Run finished in {res['elapsed']:.0f} s "
                            f"({res['n_evals']:,} screening evaluations). "
                            "Every reported design was re-checked on ALL load cases.")
             st.caption(f"Screening cases: {', '.join(res['screen_cases'])}.")
@@ -460,6 +506,7 @@ with tab4:
                            f"{length_class(win.spec, C)['label']}. Total length "
                            f"{win.spec.total_length:.2f} ft — identical to the baseline.")
                 # Base plate: feasibility only in the basic version.
+                win_plate_wt = None
                 if spec.embedment == 0:
                     from baseplate import BasePlateRules, size_baseplate, base_reactions
                     try:
@@ -471,17 +518,58 @@ with tab4:
                                              bend_radius_factor=BR)
                         if out['best'] is not None:
                             bb = out['best']
+                            win_plate_wt = bb['total_wt'] or bb['plate_wt']
                             st.info(f"Base plate feasible: lightest layout {bb['n']} × #18J bolts, "
                                     f"{bb['t']:g} in plate, "
-                                    f"{(bb['total_wt'] or bb['plate_wt']):,.0f} lb plate + bolts. "
+                                    f"{win_plate_wt:,.0f} lb plate + bolts. "
                                     "Full plate/bolt options are a phase-2 feature.")
                         else:
                             st.warning("No feasible base plate / anchor bolt layout for this shaft "
                                        "— try a larger base diameter range.")
                     except Exception as e:
                         st.warning(f"Base plate check could not run: {e}")
+                    # Net saving: the recommended shaft is lighter, but a larger
+                    # base usually needs a heavier plate and bolts.
+                    try:
+                        cand0 = run_candidate(tmp_path)
+                        out0 = size_baseplate(spec.base_diameter,
+                                              spec.segments[-1].thickness,
+                                              spec.segments[-1].fy,
+                                              base_reactions(cand0.cases),
+                                              BasePlateRules(target=C.strength_target),
+                                              bend_radius_factor=BR)
+                        base_plate_wt = None
+                        if out0['best'] is not None:
+                            base_plate_wt = out0['best']['total_wt'] or out0['best']['plate_wt']
+                        if win_plate_wt is not None and base_plate_wt is not None:
+                            shaft_sav = int(round(B['weight'] - win.weight))
+                            plate_delta = int(round(win_plate_wt - base_plate_wt))
+                            net = shaft_sav - plate_delta
+                            total0 = B['weight'] + base_plate_wt
+                            st.caption(f"Net saving: shaft −{shaft_sav:,.0f} lb, plate + bolts "
+                                       f"+{plate_delta:,.0f} lb → net −{net:,.0f} lb "
+                                       f"({net / total0 * 100:.1f}% of the shaft + plate total "
+                                       f"{total0:,.0f} lb). The ranking is by shaft weight alone.")
+                    except Exception:
+                        pass
+                # Slip-joint clearance is not checked in this version — say so
+                # plainly, with the joint positions to check.
+                try:
+                    from pole_layout import build_layout as _bl
+                    _L = _bl(win.spec, base, p)
+                    _sj = ", ".join(f"{s.top_agl:.1f} ft" for s in _L.slip_joints)
+                    st.warning("This version does not check bracket / vang clearance to slip "
+                               "joints. Before using the design, check every slip joint "
+                               "against the attachment positions (Pole View → Locations): "
+                               f"the recommended design has slip joints at {_sj} above ground. "
+                               "A joint that lands between conductors with too little phase "
+                               "spacing is not buildable.")
+                except Exception:
+                    st.warning("This version does not check bracket / vang clearance to slip "
+                               "joints — check the joint positions against the attachments "
+                               "before using the design.")
 
-                st.subheader("Top 5 designs")
+                st.subheader("Top 6 designs — recommended + 5 alternates")
                 ranked = [win] + [a for a, _, _ in res["alternates"]]
                 fig = go.Figure()
                 fig.add_trace(go.Scatter(
@@ -539,7 +627,16 @@ with tab5:
         p = load_parsed(tmp_path)
         spec = build_spec(p)
         base = load_baseline(tmp_path)
-        L = build_layout(spec, base, p)
+        # If the optimizer has run for this file, show the recommended design
+        # — not the baseline XML pole.
+        R5 = st.session_state.get("opt_result")
+        view_spec = spec
+        if R5 and R5["file"] == tmp_path and R5["res"].get("winner") is not None:
+            view_spec = R5["res"]["winner"].spec
+            st.caption("Showing the **recommended design** from the optimizer run — "
+                       "not the baseline XML pole. (The base plate shown is still the "
+                       "one from the XML.)")
+        L = build_layout(view_spec, base, p)
 
         finish = st.radio("Finish", ["galvanized", "weathering"],
                           format_func=lambda f: FINISHES[f]["label"],

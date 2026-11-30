@@ -47,26 +47,34 @@ So this repo is a clean fork for evaluation, not a replacement:
 - **It is safe to throw away.** If the starter direction is wrong, delete
   this repo and the full app is untouched. If it is right, features are
   added back one at a time, in the order below, instead of all at once.
-- **It is private.** Like the 9-21 repo (made private 2026-10-07 over
-  proprietary design logic and sample/customer XML), this repo is private.
-  No sample or customer XML is kept in it, and the starter has no password
-  gate, so treat any Streamlit Cloud link as private and share it only
-  with the people who should see it.
+- **It is public for now** (your decision, Nov 30 — it was created
+  private, like the 9-21 repo, then made public). No sample or customer
+  XML is kept in it, and the starter has no password gate, so anyone
+  with the Streamlit Cloud link can open the app. It can be made
+  private again at any time.
 
 ## What it does
 
 Upload a PLS-POLE XML export and the app will:
 
 1. **Overview** — baseline shaft weight, max strength and deflection usage,
-   governing load case, engine vs PLS-POLE usage by load case
+   governing load case, engine vs PLS-POLE usage by load case. The governing
+   case is whichever usage is higher overall (strength or deflection), and
+   the PLS-POLE weight shown is shaft-only — its total includes the base
+   plate, which is subtracted for the comparison.
 2. **Geometry & Weight** — tube layout, weight per tube, diameter and w/t
    vs height
 3. **Strength & Deflection** — ASCE 48-19 usage vs height and the P-delta
    deflected shape for the governing load case
-4. **Optimizer** — lightest shaft that passes all load cases, top 5 designs,
-   weight-vs-usage chart, tube table CSV for re-verification in PLS-POLE
+4. **Optimizer** — lightest shaft that passes all load cases, top 6 designs
+   (recommended + 5 alternates), weight-vs-usage chart, tube table CSV for
+   re-verification in PLS-POLE. The saving shown is the shaft saving, with
+   the net saving after the (usually heavier) base plate and bolts next to
+   it. A warning names the slip-joint positions to check, because this
+   version does not check bracket/vang clearance to slip joints.
 5. **Pole View** — interactive 3D model (three.js, see below) and a
-   tip-to-base location table
+   tip-to-base location table (arm lengths included). After an optimizer
+   run it shows the recommended design, not the baseline XML pole.
 
 ## Optimizer controls (basic version)
 
@@ -82,7 +90,7 @@ Only these are exposed. Everything else uses the defaults noted:
 | Max segments | 6 |
 | Preferred / normal max tube length (ft) | 53 / 57 (long-tube max 60) |
 | Strength usage target (%) | 100 |
-| Search time limit (min) | 15 |
+| Search time limit (min) | 5 (quick run) |
 
 Fixed: deflection target 100% of the XML limit, Fy 65 ksi, slip joints,
 lap 1.65× female ID, extra segment or a 57–60 ft tube only if it saves
@@ -90,6 +98,22 @@ lap 1.65× female ID, extra segment or a 57–60 ft tube only if it saves
 Height, embedment and loads are fixed inputs from the XML — the optimizer
 never changes them. Base plate is a feasibility note only in this version
 (no sizing tab).
+
+The 5-minute default is a quick preliminary run: about 5–6 minutes wall
+time including the final verification on all load cases (verification is
+never cut short, so the total can run a few minutes past the limit). The
+result is the best fully-verified design found so far, and the app says
+plainly that the search stopped at the limit and a lighter design may
+exist. Raise the limit for a fuller search. Results appear only when the
+whole run finishes — keep the tab open until then.
+
+To fit in 5 minutes, the coarse search runs on a 2.0 in diameter grid
+instead of the full app's 1.0 in — building the candidate list is the
+slow part of a wide search (~250 s on a 160 ft pole at 1.0 in, and it is
+not cut short by the time limit), so at 1.0 in a 5-minute run would spend
+its whole budget before searching a single new design. The refine stage
+still walks ±0.5 in around the best coarse designs. The progress bar now
+moves while the candidate list is built.
 
 ## Pole View — interactive 3D model (three.js)
 
@@ -159,7 +183,7 @@ version and kept only if it helps a new user.
     Firebase Auth + Firestore on Google Cloud, or equivalent).
 10. A public front end (Vercel for the web UI, with the Python engine as
     a separate API on Cloud Run / Render / Railway — Streamlit itself
-    cannot run on Vercel, and the optimizer's 15-minute runs do not fit
+    cannot run on Vercel, and the optimizer's long runs do not fit
     serverless time limits).
 
 ## End goal

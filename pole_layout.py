@@ -258,7 +258,13 @@ def location_rows(L: PoleLayout) -> list[dict]:
     rows = []
     for a in L.attachments:
         rows.append({'item': a.label, 'type': {'tip': 'clamp (tip)'}.get(a.kind, a.kind),
-                     'from top (ft)': a.from_top, 'above GL (ft)': a.agl, 'length (ft)': None})
+                     'from top (ft)': a.from_top, 'above GL (ft)': a.agl,
+                     'length (ft)': a.arm_length if a.arm_length else None})
+    for a in L.arms:
+        att = next((x for x in L.attachments if x.label == a.attach), None)
+        rows.append({'item': f'{a.label} arm', 'type': 'arm',
+                     'from top (ft)': att.from_top if att else None,
+                     'above GL (ft)': att.agl if att else None, 'length (ft)': a.length})
     for s in L.slip_joints:
         rows.append({'item': f'Slip joint {s.no} top (male top, tube {s.lower_tube})',
                      'type': 'slip joint', 'from top (ft)': s.top_from_top,
