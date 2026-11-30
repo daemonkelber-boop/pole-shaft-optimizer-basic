@@ -143,46 +143,6 @@ with st.sidebar:
 tmp_path = save_xml(uploaded.getvalue()) if uploaded else None
 
 
-# ── Simple 2D pole elevation (matplotlib) ──────────────────────────────────
-def draw_pole_2d(spec, base, parsed):
-    """Tapered pole outline, ground line, slip laps and attachments.
-    Width is exaggerated 1.6x, as in the PLS-POLE elevation view."""
-    from pole_layout import build_layout
-    L = build_layout(spec, base, parsed)
-    WX = 1.6
-    fig, ax = plt.subplots(figsize=(7, 10))
-    lay = spec.layout()
-    for tb in lay:
-        y_t = spec.groundline_rel - tb['start']
-        y_b = spec.groundline_rel - tb['end']
-        for side in (-1.0, 1.0):
-            xs = [side * tb['d_top'] / 24.0 * WX, side * tb['d_bot'] / 24.0 * WX]
-            ax.plot(xs, [y_t, y_b], color='#8B2500', linewidth=1.5)
-        if tb['lap'] > 0:
-            y_lt = spec.groundline_rel - (tb['end'] - tb['lap'])
-            ax.fill_betweenx([y_b, y_lt],
-                             [-tb['d_bot'] / 24.0 * WX, -tb['d_bot'] / 24.0 * WX],
-                             [tb['d_bot'] / 24.0 * WX, tb['d_bot'] / 24.0 * WX],
-                             color='#FFE082', alpha=0.65)
-    ax.axhline(0, color='#212121', linewidth=2)
-    ax.text(spec.base_diameter / 24.0 * WX + 0.5, 0.5, 'GL', fontsize=9)
-    for a in L.attachments:
-        y = L.agl_of(a.from_top)
-        x = spec.diameter_at(a.from_top) / 24.0 * WX
-        ax.plot(-x, y, 's', color='#C62828', ms=5)
-        ax.text(-x - 0.4, y, a.label, fontsize=8, ha='right', va='center',
-                color='#C62828', fontweight='bold')
-    ax.text(0, spec.agl_height + 1, f"tip {spec.tip_diameter:.2f} in",
-            ha='center', fontsize=9)
-    ax.text(0, -spec.embedment - 2,
-            f"base {spec.base_diameter:.2f} in · {spec.agl_height:.2f} ft above ground",
-            ha='center', fontsize=9)
-    ax.set_aspect('equal')
-    ax.axis('off')
-    plt.tight_layout()
-    return fig, L
-
-
 # ── Tabs ───────────────────────────────────────────────────────────────────
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "1 · Overview", "2 · Geometry & Weight", "3 · Strength & Deflection",
@@ -564,21 +524,40 @@ with tab4:
     except Exception as e:
         show_error(e)
 
-# ── TAB 5: POLE VIEW ───────────────────────────────────────────────────────
+# ── TAB 5: POLE VIEW ────────────────────────────────────────────────────────
 with tab5:
-    st.header("Pole View")
+    st.header("Pole View — interactive 3D model")
+    st.caption("Three.js, not a static image. **Left-drag = rotate · right-drag = pan · "
+               "mouse wheel = zoom to cursor · double-click a part = focus on it.** "
+               "Use the toolbar inside the viewer for Fit, Iso / Transverse / Longitudinal / "
+               "Top views, the focus list, zoom buttons and labels. Hover any tube, joint "
+               "or attachment for its dimensions.")
     try:
         from pole_layout import build_layout, location_rows
+        from pole_view_3d import build_scene, show_pole_viewer, FINISHES
+        from style_b import tokens
         p = load_parsed(tmp_path)
         spec = build_spec(p)
         base = load_baseline(tmp_path)
-        fig, L = draw_pole_2d(spec, base, p)
-        c = st.columns(4)
-        c[0].metric("Height", f"{L.total_length:.2f} ft")
-        c[1].metric("Above ground", f"{L.agl_height:.2f} ft")
-        c[2].metric("Tubes", f"{len(L.tubes)}")
-        c[3].metric("Slip joints", f"{len(L.slip_joints)}")
-        st.pyplot(fig); plt.close(fig)
+        L = build_layout(spec, base, p)
+
+        finish = st.radio("Finish", ["galvanized", "weathering"],
+                          format_func=lambda f: FINISHES[f]["label"],
+                          horizontal=True,
+                          help="Display only — PLS-POLE does not export a finish, and the "
+                               "engine does not use one. Galvanized = silver-grey, "
+                               "weathering steel = rust-brown.")
+        scene = build_scene(L, tokens(), finish=finish)
+        show_pole_viewer(scene, height=820)
+        st.caption("Slip laps are amber. The dashed square at the ground line is the "
+                   "ground plane; the ring and arrows show the PLS-POLE azimuth "
+                   "(0° = transverse, 90° = longitudinal).")
+
+        m = st.columns(4)
+        m[0].metric("Height", f"{L.total_length:.2f} ft")
+        m[1].metric("Above ground", f"{L.agl_height:.2f} ft")
+        m[2].metric("Tubes", f"{len(L.tubes)}")
+        m[3].metric("Slip joints", f"{len(L.slip_joints)}")
         st.subheader("Locations — tip to base")
         st.dataframe(pd.DataFrame(location_rows(L)), width="stretch", hide_index=True)
     except Exception as e:

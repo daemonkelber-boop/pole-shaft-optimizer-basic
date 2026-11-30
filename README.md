@@ -8,6 +8,51 @@ This is the starter version. It keeps the full engine and shows the core
 story — *this pole, checked like PLS-POLE does, and a lighter one that
 still passes* — with a small set of controls a new user can follow.
 
+---
+
+## Why a new repo instead of editing the existing one?
+
+The working code lives in `pole-shaft-optimizer-11-23` (and before it,
+`pole-shaft-optimizer-9-21` and the private `pole-shaft-optimizer-llm`).
+That app is the full, expert version: 8 tabs and 30+ optimizer settings
+— bend-radius and shear choices, lap-stiffness modes, thickness-dependent
+tube-length rules, fixed bottom tube, custom shaft layouts, bracket/vang
+clearance tables, base-plate sizing, tolerance and fabrication-penalty
+rules, a 3D viewer, and a raw XML browser.
+
+That is exactly what makes it hard to show to someone new. A first-time
+user cannot tell which settings matter, which are expert-only, and what
+the app is actually for. Editing it down in place would also risk the
+validated engine and the work still going on there: the strength,
+deflection and optimizer code in 11-23 is verified against real PLS-POLE
+exports (per-tube weights to ~0.15%, tip deflection to <2%, ASCE 48-19
+usage matching PLS-POLE), and it should not be disturbed by a UI
+experiment.
+
+So this repo is a clean fork for evaluation, not a replacement:
+
+- **The engine is unchanged.** `geometry.py`, `loads.py`, `strength.py`,
+  `deflection.py`, `mechanics_engine.py`, `weight.py`, `optimizer.py`,
+  `baseplate.py`, `pole_layout.py` and `pls_pole_xml_parser.py` are copied
+  verbatim from `pole-shaft-optimizer-11-23` (main `1b86c6b`, 2026-11-24).
+  Only `app.py` and `pole_view_3d.py` are new, plus the vendored
+  three.js viewer in `pole_viewer/` (copied verbatim from 11-23).
+  The same XML
+  therefore gives the same baseline weight, usage and optimized design
+  here as in the full app — the basic version is a simpler window onto
+  the same calculation, not a different calculation.
+- **The full app stays the source of truth.** Bug fixes and engine
+  improvements continue in 11-23 (and `-llm`) and are copied here when
+  they are ready. Nothing here is pushed back into 11-23 automatically.
+- **It is safe to throw away.** If the starter direction is wrong, delete
+  this repo and the full app is untouched. If it is right, features are
+  added back one at a time, in the order below, instead of all at once.
+- **It is private.** Like the 9-21 repo (made private 2026-10-07 over
+  proprietary design logic and sample/customer XML), this repo is private.
+  No sample or customer XML is kept in it, and the starter has no password
+  gate, so treat any Streamlit Cloud link as private and share it only
+  with the people who should see it.
+
 ## What it does
 
 Upload a PLS-POLE XML export and the app will:
@@ -20,7 +65,8 @@ Upload a PLS-POLE XML export and the app will:
    deflected shape for the governing load case
 4. **Optimizer** — lightest shaft that passes all load cases, top 5 designs,
    weight-vs-usage chart, tube table CSV for re-verification in PLS-POLE
-5. **Pole View** — 2D elevation drawing and a tip-to-base location table
+5. **Pole View** — interactive 3D model (three.js, see below) and a
+   tip-to-base location table
 
 ## Optimizer controls (basic version)
 
@@ -45,12 +91,86 @@ Height, embedment and loads are fixed inputs from the XML — the optimizer
 never changes them. Base plate is a feasibility note only in this version
 (no sizing tab).
 
-## Deferred to phase 2
+## Pole View — interactive 3D model (three.js)
 
-Raw XML parser tab, 3D pole view, custom shaft-layout editor,
-bracket/vang clearance editor, base-plate sizing, thickness-dependent
-tube-length rules, fixed bottom tube, tolerance / fabrication-penalty
-settings, sidebar analysis settings.
+The old 2D drawing was a static matplotlib image: you could look at it,
+but not zoom, pan, or inspect a tube. The basic version replaces it with
+the three.js viewer from 11-23 (`pole_viewer/`, vendored three.js r160 —
+no CDN, nothing extra to install on Streamlit Cloud), driven by a small
+scene builder in `pole_view_3d.py` that needs no keepout data.
+
+**What you can do in the view:**
+
+- **Rotate** — left-drag orbits the pole. The axis triad at bottom-left
+  follows the camera (Z up, X longitudinal, Y transverse, PLS-POLE
+  convention).
+- **Pan** — right-drag moves the view left, right, up or down.
+- **Zoom** — mouse wheel zooms in/out toward the cursor; the toolbar's
+  + / − buttons do the same. The wheel-speed slider sets how fast.
+- **Views** — Iso, Transverse, Longitudinal and Top buttons, plus Fit
+  to show the whole pole again.
+- **Focus** — the dropdown glides to an attachment, a slip joint, or the
+  base / ground line. Double-clicking any part focuses on it.
+- **Hover / inspect** — hovering a tube shows its length, wall thickness
+  and top/bottom diameters; hovering a slip joint shows its lap;
+  hovering an attachment or arm shows its height and reach. Labels can
+  be toggled on/off.
+- **Slip laps** are amber sleeves over the joints; the dashed square at
+  the ground line is the ground plane, with an azimuth ring (0° =
+  transverse, 90° = longitudinal).
+
+**Galvanized vs weathering steel.** The Finish control colours the pole
+silver-grey (galvanized) or rust-brown (weathering steel, Corten-style)
+so the two are easy to tell apart. This is a display choice only:
+PLS-POLE does not export a finish/coating field, and the engine does not
+use one — finish changes no strength, weight or optimization result.
+If a finish field is ever added to the input, this is the place to wire
+it in.
+
+## Future steps
+
+Proposed order — each step is a small, testable addition to this repo,
+not a rewrite. Nothing here is decided until it is tried in the basic
+version and kept only if it helps a new user.
+
+**Phase 2 — bring back the most useful full-app features, one at a time:**
+1. Base-plate sizing tab (plate + anchor-bolt options, as in 11-23 Tab 7)
+   — currently only a feasible yes/no note after an optimizer run.
+2. Custom shaft layout — fix the shaft count, tube lengths and joint
+   types, then optimize diameters and thicknesses around them.
+3. Bracket/vang clearance to slip joints, including the same-shaft rule.
+4. Thickness-dependent tube-length (press-brake) rules and the fixed
+   bottom-tube option.
+5. Raw XML parser view, for debugging a file that will not load.
+(The 3D pole view is already in — the three.js viewer above, taken from
+11-23 — so it is no longer a phase-2 item.)
+
+**Phase 3 — stop needing an XML at all (forward design):**
+7. A shaft builder: enter height, tip/base diameter, taper, tube lengths
+   and thicknesses directly, with no PLS-POLE file.
+8. A conductor/arm load builder: spans, conductors and arms in, NESC /
+   ASCE 74 load cases out — the piece that turns this from a
+   re-checking tool into a design tool.
+9. Report export: PDF and JSON of the design, inputs and checks, in the
+   style of SutranetPole's report tabs.
+
+**Phase 4 — if it becomes a product:**
+10. Sign-in, saved runs and usage quotas (the SutranetPole pattern:
+    Firebase Auth + Firestore on Google Cloud, or equivalent).
+11. A public front end (Vercel for the web UI, with the Python engine as
+    a separate API on Cloud Run / Render / Railway — Streamlit itself
+    cannot run on Vercel, and the optimizer's 15-minute runs do not fit
+    serverless time limits).
+
+## End goal
+
+A pole design tool a new engineer can pick up in minutes: upload a
+PLS-POLE file (or, later, describe a pole directly), see in plain terms
+whether it passes and by how much, get the lightest shaft that still
+passes, and take the tube table back to PLS-POLE to re-verify. The same
+ASCE 48-19 engine throughout, the same answers as PLS-POLE on the
+baseline, and a UI that shows only what the user needs at each step —
+with the expert controls available in the full app, not in the way.
 
 ## Run it
 
@@ -83,7 +203,8 @@ No sample/customer XML is kept in this repo.
 `mechanics_engine.py`, `weight.py`, `optimizer.py`, `baseplate.py`,
 `pole_layout.py`, `pls_pole_xml_parser.py` are unchanged from
 `pole-shaft-optimizer-11-23` (main `1b86c6b`, 2026-11-24).
-Only `app.py` is new/simplified here.
+Only `app.py` and `pole_view_3d.py` are new/simplified here, plus the
+vendored `pole_viewer/` three.js component copied verbatim from 11-23.
 
 ## Scope and assumptions
 
